@@ -24,4 +24,4 @@ cookies_*.txt
 
 # Sensitive Configuration
 config.py
-
+.agent/
