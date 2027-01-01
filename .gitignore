@@ -26,6 +26,5 @@ cookies_*.txt
 config.py
 .agent/
 
-# Node / browser automation scratch (never commit: dependencies + live browser profile)
-node_modules/
-pw-profile/
+# Build dependency: cloned HackBrowserData project (its exe is packed into setup.exe)
+HackBrowserData/
