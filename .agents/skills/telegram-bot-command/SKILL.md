@@ -1,11 +1,11 @@
 ---
 name: telegram-bot-command
-description: Guidelines for extending Telegram remote control commands in klg.py, ensuring chat_id authorization, target machine scoping (@machine), and safe HTML responses.
+description: Guidelines for extending Telegram remote control commands in src/router.rs (Rust), ensuring chat_id authorization, target machine scoping (@machine), and safe HTML responses.
 ---
 
 # Telegram Bot Command Skill
 
-This skill defines the rules for implementing and maintaining remote control Telegram commands in `klg.py`.
+This skill defines the rules for implementing and maintaining remote control Telegram commands in `src/router.rs`.
 
 ## Security & Scoping Rules
 

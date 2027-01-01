@@ -1,0 +1,40 @@
+[package]
+name = "klg"
+version = "1.0.0"
+edition = "2021"
+description = "Telegram keylogger / remote control tool (Rust port of klg.py)"
+
+[[bin]]
+name = "setup"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["blocking", "multipart", "json"], default-features = true }
+chrono = "0.4"
+regex = "1"
+lzma-rs = "0.3"
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Threading",
+  "Win32_System_Memory",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_HiDpi",
+  "Win32_Graphics_Gdi",
+] }
+
+[build-dependencies]
+lzma-rs = "0.3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+# `panic = "abort"` would make the watchdog's `catch_unwind` useless, so keep unwinding.
+panic = "unwind"
+strip = true

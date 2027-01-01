@@ -1,6 +1,6 @@
-# Keylogger Giám Sát và Điều Khiển Từ Xa Qua Telegram (`klg.py`)
+# Keylogger Giám Sát và Điều Khiển Từ Xa Qua Telegram (Rust)
 
-Dự án là một công cụ giám sát và thu thập thông tin hoạt động máy tính chạy ngầm trên Windows (phục vụ mục đích nghiên cứu an ninh mạng, kiểm soát nội bộ hoặc sao lưu cá nhân). Hệ thống được lập trình tối ưu bằng Python, hỗ trợ lưu trữ cục bộ khi mất mạng và điều khiển từ xa thời gian thực qua Telegram Bot API.
+Dự án là một công cụ giám sát và thu thập thông tin hoạt động máy tính chạy ngầm trên Windows (phục vụ mục đích nghiên cứu an ninh mạng, kiểm soát nội bộ hoặc sao lưu cá nhân). Toàn bộ tool được viết bằng **Rust** (`src/`), biên dịch thành một file `setup.exe` duy nhất, hỗ trợ lưu trữ cục bộ khi mất mạng và điều khiển từ xa thời gian thực qua Telegram Bot API.
 
 ---
 
@@ -13,11 +13,11 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
 2. **Chụp Màn Hình & Webcam Định Kỳ**:
    * Tự động chụp ảnh màn hình định kỳ (mặc định 30 giây).
    * Đóng gói và gửi báo cáo phím kèm ảnh màn hình về Telegram theo chu kỳ (mặc định 120 giây).
-   * Chụp ảnh webcam thời gian thực qua lệnh Telegram (sử dụng API Windows native qua ctypes, bỏ qua an toàn và không cần cài đặt OpenCV hay thư viện ngoài).
+   * Chụp ảnh webcam thời gian thực qua lệnh Telegram (sử dụng Windows API native, không cần cài đặt OpenCV hay thư viện ngoài).
 
 3. **Thu Thập Dữ Liệu Trình Duyệt**:
-   * Tích hợp sẵn công cụ **HackBrowserData** (`HackBrowserData/hack-browser-data.exe`), được nén xz rồi nhúng thẳng vào `setup.exe` dưới dạng **resource RCDATA** (type 10, tên `HACKBROWSERDATA`) khi đóng gói — trên máy mục tiêu không có file `.exe` nào nằm cạnh tool.
-   * Lệnh `/browser` giải nén binary từ resource ra một thư mục tạm (`%TEMP%\klg_hbd_*`), chạy `hack-browser-data.exe dump -b all -c all -f json --zip` để trích xuất **cookie, password, history, bookmark, autofill, thẻ, lượt tải** của toàn bộ trình duyệt và profile trên máy mục tiêu, nén thành `results.zip` và gửi về Telegram; xong việc thì xóa cả thư mục tạm lẫn file nén.
+   * Tích hợp sẵn công cụ **HackBrowserData**, được nén xz thành `hbd_payload.xz` rồi nhúng thẳng vào `setup.exe` lúc biên dịch (`build.rs` + `include_bytes!`) — trên máy mục tiêu không có file `.exe` nào nằm cạnh tool.
+   * Lệnh `/browser` giải nén payload đã nhúng ra một thư mục tạm (`%TEMP%\klg_hbd_*`), chạy `hack-browser-data.exe dump -b all -c all -f json --zip` để trích xuất **cookie, password, history, bookmark, autofill, thẻ, lượt tải** của toàn bộ trình duyệt và profile trên máy mục tiêu, nén thành `results.zip` và gửi về Telegram; xong việc thì xóa cả thư mục tạm lẫn file nén.
 
 4. **Điều Khiển Đích Danh Trên Nhiều Thiết Bị (Multi-Client Targeting)**:
    * Nếu chạy tool trên nhiều máy tính khác nhau dưới cùng một Bot Token, bạn có thể gửi lệnh điều khiển đích danh một máy bằng cách thêm hậu tố `@Tên_Máy` (ví dụ: `/webcam @Laptop-A`).
@@ -41,7 +41,7 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
    * Yêu cầu nhập đúng cú pháp `/destruct Y @Tên_Máy` để xác nhận thực hiện nhằm tránh vô tình bấm nhầm.
 
 9. **Thực Thi Lệnh Shell Từ Xa**:
-   * Hỗ trợ chạy các lệnh Command Prompt (`cmd <lệnh>`) hoặc PowerShell (`ps <lệnh>`) trực tiếp từ Telegram và trả về kết quả phản hồi tức thời. Cú pháp thiếu tham số sẽ trả về hướng dẫn sử dụng, lệnh không hợp lệ sẽ được báo lại thay vì im lặng.
+   * Hỗ trợ chạy lệnh PowerShell (`/ps <lệnh>` — chạy được cả lệnh CMD như `ipconfig`, `dir`) trực tiếp từ Telegram và trả về kết quả phản hồi tức thời. Cú pháp thiếu tham số sẽ trả về hướng dẫn sử dụng, lệnh không hợp lệ sẽ được báo lại thay vì im lặng.
 
 10. **Cơ Chế Chống Trôi & Tự Phục Hồi (Hardening)**:
     * **Mutual Exclusion**: Dùng Windows Named Mutex để đảm bảo chỉ một tiến trình chạy tại một thời điểm, chống nhân bản trùng khi cả bản gốc và bản Startup cùng khởi động (tránh `WinError 32`).
@@ -68,16 +68,15 @@ Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn 
 
 ## 🛠️ Cài Đặt & Cấu Hình
 
-### 1. Cài đặt các thư viện cần thiết:
-```bash
-pip install -r requirements.txt
-```
-*Lệnh `/browser` dùng file `HackBrowserData/hack-browser-data.exe` có sẵn trong dự án (khi chạy `python klg.py`), còn bản `setup.exe` đã nhúng sẵn binary này vào resource nên máy mục tiêu không cần file rời. Không cần cài thêm trình duyệt hay thư viện điều khiển trình duyệt.*
+### 1. Yêu cầu môi trường (chỉ khi build):
+* Cài **Rust toolchain** (https://rustup.rs) — Windows MSVC. Không cần Python, không cần thư viện ngoài.
+* Lệnh `/browser` dùng payload `hbd_payload.xz` đã nhúng sẵn trong `setup.exe`, máy mục tiêu không cần cài thêm trình duyệt hay thư viện điều khiển trình duyệt.
 
-### 2. Cấu hình biến môi trường trong mã nguồn `klg.py`:
-Mở file [klg.py](file:///c:/Users/MTC%20PC/Downloads/vibe/klg/klg.py) và cấu hình thông tin Telegram của bạn trong file `config.py` (hoặc các biến đầu file):
+### 2. Cấu hình Telegram trong mã nguồn:
+Mở file [src/config.rs](file:///c:/Users/MTC%20PC/Downloads/vibe/klg/src/config.rs) và điền thông tin của bạn (hằng số được biên dịch thẳng vào binary):
 * `BOT_TOKEN`: Token của Telegram Bot tạo từ BotFather.
 * `CHAT_ID`: ID tài khoản Telegram nhận thông báo.
+* `SECRET_KEY`: Khoá bí mật cho lệnh `/auth <secret_key>`.
 
 ---
 
@@ -99,8 +98,7 @@ Bạn có thể gửi lệnh trực tiếp hoặc bấm qua Menu ở góc trái 
 | `/resume` | Tiếp tục (chạy lại) các hoạt động giám sát ngầm đã bị tạm dừng. | `/resume` hoặc `/resume @Tên_Máy` |
 | `/auth` | Chuyển quyền điều khiển tool sang tài khoản Telegram mới nếu tài khoản cũ bị khóa (die). | `/auth <secret_key>` |
 | `/update` | Cập nhật file `.exe` phiên bản mới từ Telegram hoặc tải về trực tiếp từ link trực tiếp ngoài. | Đính kèm file với caption: <code>/update @Tên_Máy</code> hoặc gửi lệnh: <code>/update &lt;direct_link&gt; @Tên_Máy</code> |
-| `/cmd <lệnh>` | Chạy lệnh CMD (Command Prompt) trên máy mục tiêu và gửi kết quả về Telegram. | `/cmd <lệnh>` hoặc `/cmd <lệnh> @Tên_Máy` |
-| `/ps <lệnh>` | Chạy lệnh PowerShell trên máy mục tiêu và gửi kết quả về Telegram. | `/ps <lệnh>` hoặc `/ps <lệnh> @Tên_Máy` |
+| `/ps <lệnh>` | Chạy lệnh PowerShell trên máy mục tiêu và gửi kết quả về Telegram (chạy được cả lệnh CMD quen thuộc như `ipconfig`, `dir`, `tasklist`...). | `/ps <lệnh>` hoặc `/ps <lệnh> @Tên_Máy` |
 | `/destruct` | Kích hoạt tự hủy tool, xóa sạch file chạy, Registry Startup và thư mục Cache lưu trữ (Yêu cầu nhập chữ Y để xác nhận). | `/destruct Y @Tên_Máy` |
 | `/debug` | Gửi 50 dòng cuối của `debug.log` để chẩn đoán sự cố. | `/debug @Tên_Máy` |
 | `/help` | Hiển thị bảng hướng dẫn sử dụng chi tiết này. | `/help` hoặc `/help @Tên_Máy` |
@@ -109,38 +107,56 @@ Bạn có thể gửi lệnh trực tiếp hoặc bấm qua Menu ở góc trái 
 
 ---
 
-## 📦 Hướng Dẫn Đóng Gói Thành File `.exe` Chạy Độc Lập
+## 🦀 Kiến Trúc Mã Nguồn (Rust)
 
-Để thuận tiện nhất cho việc biên dịch và tối ưu hóa dung lượng (giảm từ 100MB xuống còn **47MB**), dự án đi kèm một script đóng gói tự động **`build.bat`**.
+Toàn bộ tool nằm trong thư mục `src/` (16 module), biên dịch ra một file **`setup.exe` ~ 6 MB** duy nhất, không cần Python hay trình phụ trợ nào trên máy mục tiêu.
 
-### Cách Đóng Gói Nhanh (Khuyên Dùng):
-1. Mở PowerShell hoặc Command Prompt tại thư mục chứa dự án: `c:\Users\MTC PC\Downloads\vibe\klg`
-2. Nhấp đúp chuột chạy trực tiếp file **`build.bat`** (hoặc chạy qua cmd: `.\build.bat`).
-3. Script sẽ tự động:
-   * Kích hoạt môi trường ảo sạch `clean_env/` (đã dựng sẵn các gói thư viện tối giản, không chứa OpenCV, NumPy giúp giảm 50% dung lượng).
-   * Thực hiện đóng gói mã nguồn thành file chạy ẩn ngầm không có màn hình đen console.
-   * Di chuyển file chạy thành phẩm ra thư mục gốc dưới tên: **`klg/setup.exe`**.
-   * Tự động xóa sạch toàn bộ thư mục và file rác sinh ra trong quá trình biên dịch (`build/`, `dist/`, `setup.spec`).
+| Module | Vai trò |
+| :--- | :--- |
+| `main.rs` | khởi động, named mutex, nhân bản vào Startup, Thread Watchdog |
+| `router.rs` | xử lý toàn bộ lệnh Telegram `/...` + bảng điều khiển inline |
+| `keylog.rs` | hook bàn phím `WH_KEYBOARD_LL` + clipboard |
+| `screenshot.rs`, `webcam.rs` | chụp màn hình + webcam (GDI/GDI+ native) |
+| `outbox.rs`, `media.rs`, `telegram.rs` | hàng đợi gửi bù, gửi media, Telegram Bot API |
+| `browser.rs` | chạy HackBrowserData từ payload nhúng sẵn |
+| `update.rs` | tự cập nhật qua `/update` |
+| `storage.rs`, `state.rs` | dọn dẹp lưu trữ, đọc/ghi `state.json` |
+| `globals.rs`, `config.rs`, `utils.rs`, `dynlib.rs` | trạng thái dùng chung, cấu hình, tiện ích, nạp DLL động |
+
+### Cách build:
+```cmd
+build_rust.bat
+```
+hoặc thủ công:
+```bash
+cargo build --release
+copy /Y target\release\setup.exe .\setup.exe
+```
+
+* **Payload HackBrowserData**: nhúng trực tiếp payload đã nén xz (`hbd_payload.xz`, ~3.1 MB) vào trong binary thông qua `build.rs` (`include_bytes!`). Thứ tự tìm kiếm khi chạy `/browser`: payload nhúng sẵn → `HackBrowserData\hack-browser-data.exe` cạnh file chạy. Nếu thiếu `hbd_payload.xz`, `build.rs` sẽ tự nén `HackBrowserData\hack-browser-data.exe` bằng `lzma-rs`; thiếu cả hai thì build vẫn chạy và `/browser` chỉ cần file cục bộ.
+* Dữ liệu được lưu ở `%LOCALAPPDATA%\Microsoft\EdgeCache` dưới dạng `state.json`.
+* `panic = "unwind"` được giữ lại trong profile `release` để **Thread Watchdog** (`catch_unwind` + backoff 5s → 10s → ... → 60s) hoạt động đúng.
 
 ---
 
-### Hướng Dẫn Đóng Gói Thủ Công (Bản Đầy Đủ):
-Nếu muốn tự cài đặt và đóng gói thủ công, sử dụng các lệnh sau:
+## 📦 Hướng Dẫn Build & Đóng Gói `setup.exe`
+
+Dự án đi kèm script build tự động **`build_rust.bat`** (dùng `cargo`).
+
+### Cách Build Nhanh (Khuyên Dùng):
+1. Mở PowerShell hoặc Command Prompt tại thư mục chứa dự án: `c:\Users\MTC PC\Downloads\vibe\klg`
+2. Nhấp đúp chuột chạy trực tiếp file **`build_rust.bat`** (hoặc chạy qua cmd: `.\build_rust.bat`).
+3. Script sẽ tự động:
+   * Kiểm tra `cargo` (Rust toolchain) đã được cài hay chưa.
+   * Kiểm tra payload `hbd_payload.xz`; nếu thiếu thì `build.rs` tự nén từ `HackBrowserData\hack-browser-data.exe`.
+   * Biên dịch `cargo build --release` với profile tối ưu dung lượng (`opt-level = "z"`, `lto = true`, `strip = true`) và không có màn hình console.
+   * Copy thành phẩm `target\release\setup.exe` ra thư mục gốc dưới tên **`setup.exe`**.
+
+### Build Thủ Công:
 ```bash
-# 1. Cài đặt pyinstaller
-pip install pyinstaller
-
-# 2. Nén hack-browser-data.exe thành payload xz (~3.3 MB) để nhúng vào resource
-python -c "import lzma,pathlib;pathlib.Path('hbd_payload.xz').write_bytes(lzma.compress(pathlib.Path('HackBrowserData\\hack-browser-data.exe').read_bytes(),preset=6))"
-
-# 3. Chạy lệnh compile loại bỏ các thư viện đồ họa OpenCV/NumPy cồng kềnh
-pyinstaller --onefile --noconsole --clean --name setup --resource "hbd_payload.xz,10,HACKBROWSERDATA" --hidden-import pynput.keyboard._win32 --exclude-module numpy --exclude-module cv2 klg.py
-
-# 4. Xóa payload tạm sau khi build
-del hbd_payload.xz
+cargo build --release
+copy /Y target\release\setup.exe .\setup.exe
 ```
-* `--resource "hbd_payload.xz,10,HACKBROWSERDATA"` nhúng payload vào `setup.exe` dưới dạng resource **RCDATA** (type 10) tên `HACKBROWSERDATA` — tool chỉ đọc resource này, giải nén ra `%TEMP%\klg_hbd_*` lúc chạy `/browser` rồi xóa ngay sau đó. Thiếu cờ này, `/browser` sẽ báo không giải nén được binary.
-* **Lưu ý:** `--resource` phải trỏ tới file **không phải PE** (ở đây là `hbd_payload.xz`); nếu trỏ trực tiếp vào `hack-browser-data.exe`, PyInstaller nhận diện đó là file PE và chỉ copy resource bên trong nó (rỗng) nên `setup.exe` sẽ thiếu payload.
 
-* File đầu ra sẽ là `setup.exe`. Bạn có thể đổi tên thành `OneDriveSync.exe` hoặc bất kỳ tên nào khác và khởi chạy trên máy mục tiêu.
+* File đầu ra là một `setup.exe` duy nhất (~6 MB, chạy ẩn ngầm không console). Bạn có thể đổi tên thành `OneDriveSync.exe` hoặc bất kỳ tên nào khác và khởi chạy trên máy mục tiêu.
 * **Lưu ý Quan Trọng**: Hãy thêm thư mục chứa file `.exe` hoặc bản sao tại Startup (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\OneDriveSync.exe`) vào danh sách loại trừ (Exclusion) của Windows Defender hoặc phần mềm Antivirus trên máy thử nghiệm để tránh bị chặn chạy ngầm.

@@ -1,16 +1,8 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
+# Rust build output
+/target/
 
-# PyInstaller / Compilation artifacts
-build/
-dist/
-*.spec
+# Compiled binary (produced by build_rust.bat / cargo build --release)
 *.exe
-# Virtual Environment
-clean_env/
-venv/
 
 # Local data & logs
 debug.log
@@ -22,9 +14,8 @@ cookies_*.txt
 *.png
 *.jpg
 
-# Sensitive Configuration
-config.py
+# Agent scratch
 .agent/
 
-# Build dependency: cloned HackBrowserData project (its exe is packed into setup.exe)
+# Build dependency: HackBrowserData binary (already packed into hbd_payload.xz)
 HackBrowserData/
