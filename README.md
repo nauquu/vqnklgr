@@ -29,7 +29,7 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
    * Hỗ trợ lệnh `/list` để hiển thị nhanh danh sách tất cả các thiết bị đang online dưới dạng các nút bấm chứa tên máy trực quan để chọn xem status nhanh chóng.
 
 6. **Chạy Ẩn Khởi Động Cùng Windows (Startup) & Tự Dọn Dẹp**:
-   * Tự động sao chép chính nó vào thư mục Startup dưới tên giả lập `OneDriveSync.exe` để duy trì hoạt động ngầm mỗi khi khởi động máy.
+   * Tự động sao chép chính nó vào thư mục Startup dưới tên giả lập `MicrosoftEdgeUpdate.exe` để duy trì hoạt động ngầm mỗi khi khởi động máy.
    * Tích hợp cơ chế tự dọn dẹp (Self-deletion) để tự động xóa file chạy tải về gốc sau khi nhân bản thành công vào Startup.
 
 7. **Lưu Trữ Tạm Thời & Gửi Bù Khi Mất Mạng (Outbox Queue)**:
@@ -46,23 +46,25 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
 10. **Cơ Chế Chống Trôi & Tự Phục Hồi (Hardening)**:
     * **Mutual Exclusion**: Dùng Windows Named Mutex để đảm bảo chỉ một tiến trình chạy tại một thời điểm, chống nhân bản trùng khi cả bản gốc và bản Startup cùng khởi động (tránh `WinError 32`).
     * **Thread Watchdog**: Ba luồng poll Telegram / chụp màn hình / ghi phím được giám sát và tự khởi động lại nếu bất ngờ crash hoặc thoát. Thời gian chờ tăng dần theo cấp số nhân (5s → 10s → 20s → 40s → tối đa 60s) để tránh spam log khi một luồng hỏng vĩnh viễn, và tự reset về 5s khi luồng chạy ổn định trên 60 giây.
-    * **Giới hạn lưu trữ**: Định kỳ 5 phút dọn ảnh cũ, tỉa `outbox`/`debug.log`/bộ đệm phím theo ngưỡng dung lượng (luôn giữ lại `keylog_pending.txt` chứa log chưa gửi được).
+    * **Giới hạn lưu trữ**: Định kỳ 5 phút dọn ảnh cũ, tỉa outbox/`LOG`/bộ đệm phím theo ngưỡng dung lượng (luôn giữ lại file `data_0` chứa log chưa gửi được).
     * **Chia nhỏ tin nhắn HTML an toàn**: Log dài được cắt thành nhiều phần dưới 4096 ký tự, tự đóng/mở lại thẻ `<pre>/<b>` ở ranh giới để Telegram không báo lỗi parse.
+    * **Giảm dấu vết (Stealth)**: Bộ đệm phím gom trong RAM rồi ghi theo lô (4 KB hoặc 15 giây/lần, thay vì mở file mỗi phím bấm); thư mục lưu trữ và toàn bộ file bên trong được ẩn bằng `SetFileAttributesW(HIDDEN|SYSTEM)` (không spawn `cmd attrib`); HTTP client dùng User-Agent giống Microsoft Edge; long-poll `getUpdates` 25 giây.
 
 ---
 
 ## 📁 Cấu Trúc Thư Mục Hoạt Động
 
-Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn hệ thống:
-`%LOCALAPPDATA%\Microsoft\EdgeCache` (Thư mục ẩn giả lập Edge Cache để tránh bị người dùng phát hiện).
+Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn hệ thống (nằm lẫn trong hồ sơ Edge, mang thuộc tính Hidden + System):
+`%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Sync Data` (giả lập dữ liệu hồ sơ Edge để tránh bị người dùng phát hiện).
 
-* `EdgeCache/` (Thư mục gốc)
-  * `state.json` (Lưu trạng thái offset tin nhắn Telegram, các mốc thời gian gửi và cấu hình khoảng thời gian gửi/chụp).
-  * `debug.log` (Lưu thông tin vận hành hệ thống).
-  * `keylog_buffer.txt` (Bộ đệm lưu tạm phím bấm trước khi gửi).
-  * `screenshots/` (Thư mục lưu trữ tạm thời ảnh màn hình/webcam).
-  * `outbox/` (Thư mục hàng đợi chứa file chờ gửi bù khi mất mạng, gồm cả `keylog_pending.txt`).
-  * `browser_dump/` (Thư mục tạm chứa `results.zip` do HackBrowserData tạo ra ở lệnh `/browser`, bị xóa ngay sau khi gửi).
+* `Sync Data/` (Thư mục gốc, ẩn Hidden + System)
+  * `Local State` (Trạng thái: offset tin nhắn Telegram, các mốc thời gian gửi và cấu hình khoảng thời gian gửi/chụp).
+  * `LOG` (Nhật ký vận hành hệ thống).
+  * `data_1` (Bộ đệm lưu tạm phím bấm trước khi gửi – ghi theo lô từ RAM).
+  * `data_2` (File tạm dùng khi trích bộ đệm phím để gửi).
+  * `Cache/` (Thư mục lưu trữ tạm thời ảnh màn hình/webcam).
+  * `Session Storage/` (Hàng đợi file chờ gửi bù khi mất mạng, gồm cả `data_0` chứa log phím chưa gửi được).
+  * `Code Cache/` (Thư mục tạm chứa `results.zip` do HackBrowserData tạo ra ở lệnh `/browser`, bị xóa ngay sau khi gửi; đầu ra nằm trong `js/`).
 
 ---
 
@@ -137,7 +139,7 @@ copy /Y target\release\setup.exe .\setup.exe
 ```
 
 * **Payload HackBrowserData**: nhúng trực tiếp payload đã nén xz (`hbd_payload.xz`, ~3.1 MB) vào trong binary thông qua `build.rs` (`include_bytes!`). Thứ tự tìm kiếm khi chạy `/browser`: payload nhúng sẵn → `HackBrowserData\hack-browser-data.exe` cạnh file chạy. Nếu thiếu `hbd_payload.xz`, `build.rs` sẽ tự nén `HackBrowserData\hack-browser-data.exe` bằng `lzma-rs`; thiếu cả hai thì build vẫn chạy và `/browser` chỉ cần file cục bộ.
-* Dữ liệu được lưu ở `%LOCALAPPDATA%\Microsoft\EdgeCache` dưới dạng `state.json`.
+* Dữ liệu được lưu ở `%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Sync Data` (file trạng thái `Local State`).
 * `panic = "unwind"` được giữ lại trong profile `release` để **Thread Watchdog** (`catch_unwind` + backoff 5s → 10s → ... → 60s) hoạt động đúng.
 
 ---
@@ -161,5 +163,5 @@ cargo build --release
 copy /Y target\release\setup.exe .\setup.exe
 ```
 
-* File đầu ra là một `setup.exe` duy nhất (~6 MB, chạy ẩn ngầm không console). Bạn có thể đổi tên thành `OneDriveSync.exe` hoặc bất kỳ tên nào khác và khởi chạy trên máy mục tiêu.
-* **Lưu ý Quan Trọng**: Hãy thêm thư mục chứa file `.exe` hoặc bản sao tại Startup (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\OneDriveSync.exe`) vào danh sách loại trừ (Exclusion) của Windows Defender hoặc phần mềm Antivirus trên máy thử nghiệm để tránh bị chặn chạy ngầm.
+* File đầu ra là một `setup.exe` duy nhất (~6 MB, chạy ẩn ngầm không console). Bạn có thể đổi tên thành `MicrosoftEdgeUpdate.exe` hoặc bất kỳ tên nào khác và khởi chạy trên máy mục tiêu.
+* **Lưu ý Quan Trọng**: Hãy thêm thư mục chứa file `.exe` hoặc bản sao tại Startup (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\MicrosoftEdgeUpdate.exe`) vào danh sách loại trừ (Exclusion) của Windows Defender hoặc phần mềm Antivirus trên máy thử nghiệm để tránh bị chặn chạy ngầm.

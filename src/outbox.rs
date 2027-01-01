@@ -14,7 +14,8 @@ pub fn retry_outbox() {
     }
     log_message("Scanning outbox for retries...");
 
-    let pending_path = format!("{}\\keylog_pending.txt", outbox);
+    let pending_path = utils::keylog_pending_path();
+    let pending_name = utils::basename(&pending_path);
     let pending_size = std::fs::metadata(&pending_path).map(|m| m.len()).unwrap_or(0);
     if pending_size > 0 {
         // Claim the file: read it and take it out of the outbox under the same lock the
@@ -61,7 +62,7 @@ pub fn retry_outbox() {
 
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == "keylog_pending.txt" {
+        if name == pending_name {
             continue;
         }
         let path = entry.path();

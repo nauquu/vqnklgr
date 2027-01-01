@@ -27,6 +27,10 @@ pub struct Globals {
     pub http: reqwest::blocking::Client,
 }
 
+/// Browser-like User-Agent: reqwest's default (`reqwest/0.12`) is a loud fingerprint.
+const EDGE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+
 static GLOBALS: OnceLock<Globals> = OnceLock::new();
 
 pub fn g() -> &'static Globals {
@@ -45,6 +49,7 @@ pub fn g() -> &'static Globals {
         window_cache: Mutex::new(None),
         session_start: Local::now(),
         http: reqwest::blocking::Client::builder()
+            .user_agent(EDGE_UA)
             .build()
             .unwrap_or_else(|_| reqwest::blocking::Client::new()),
     })

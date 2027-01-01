@@ -4,7 +4,12 @@
 # Compiled binary (produced by build_rust.bat / cargo build --release)
 *.exe
 
-# Local data & logs
+# Local data & logs (see README for the hidden storage layout)
+LOG
+Local State
+data_0
+data_1
+data_2
 debug.log
 state.json
 keylog_buffer.txt

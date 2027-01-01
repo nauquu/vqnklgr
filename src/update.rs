@@ -110,7 +110,7 @@ pub fn self_update(file_id_or_url: &str) {
             "@echo off".to_string(),
             "timeout /t 3 /nobreak >nul".to_string(),
             format!("taskkill /f /im \"{}\" 2>nul", current_name),
-            "taskkill /f /im \"OneDriveSync.exe\" 2>nul".to_string(),
+            "taskkill /f /im \"MicrosoftEdgeUpdate.exe\" 2>nul".to_string(),
             format!("del /f /q \"{}\" 2>nul", current_exe),
             format!("del /f /q \"{}\" 2>nul", target_startup),
             format!("copy /y \"{}\" \"{}\"", new_exe, target_startup),

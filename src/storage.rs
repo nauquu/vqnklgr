@@ -1,5 +1,5 @@
 //! Storage housekeeping: `clear_folder`, `_prune_dir`, `_trim_file_tail` and
-//! `enforce_storage_limits` – keeps the hidden EdgeCache folder from growing forever.
+//! `enforce_storage_limits` – keeps the hidden storage folder from growing forever.
 
 use crate::utils::{self, log_message};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -145,11 +145,12 @@ pub fn enforce_storage_limits() {
         MAX_SCREENSHOTS_AGE,
         &[],
     );
+    let pending_name = utils::basename(&utils::keylog_pending_path());
     let (d2, f2) = prune_dir(
         &utils::outbox_dir(),
         MAX_OUTBOX_BYTES,
         MAX_OUTBOX_AGE,
-        &["keylog_pending.txt"],
+        &[pending_name.as_str()],
     );
 
     if trim_file_tail(
@@ -160,7 +161,7 @@ pub fn enforce_storage_limits() {
         log_message("Trimmed oversized keylog buffer");
     }
 
-    let pending = format!("{}\\keylog_pending.txt", utils::outbox_dir());
+    let pending = utils::keylog_pending_path();
     if trim_file_tail(&pending, MAX_OUTBOX_BYTES, KEYLOG_BUFFER_KEEP_BYTES) {
         log_message("Trimmed oversized pending keylog file");
     }
@@ -179,5 +180,8 @@ pub fn enforce_storage_limits() {
             d1, f1, d2, f2
         ));
     }
+
+    // Re-apply Hidden+System to files created since the last pass (no `cmd attrib`).
+    utils::hide_storage();
 }
 
