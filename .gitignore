@@ -25,3 +25,7 @@ cookies_*.txt
 # Sensitive Configuration
 config.py
 .agent/
+
+# Node / browser automation scratch (never commit: dependencies + live browser profile)
+node_modules/
+pw-profile/
