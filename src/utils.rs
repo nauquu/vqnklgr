@@ -3,7 +3,10 @@
 use chrono::Local;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -76,8 +79,7 @@ pub fn ensure_storage() {
     if !std::path::Path::new(st).exists() {
         let _ = std::fs::create_dir_all(st);
         // Hide the folder so it blends in with the Edge cache.
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("cmd")
+        let _ = Command::new("cmd")
             .args(["/C", "attrib", "+h", st])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
@@ -100,6 +102,92 @@ pub fn log_message(message: &str) {
     {
         let _ = f.write_all(line.as_bytes());
     }
+}
+
+/// Output of a child process run through [`run_capture`].
+pub struct CommandOutput {
+    pub status: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+}
+
+/// Run `program` with captured stdout/stderr and kill it after `timeout`.
+/// Returns `None` only when the process could not be started.
+/// Shared by `/browser` (HackBrowserData) and `/ps` (remote shell) – both used to
+/// carry their own copy of this spawn + pipe-drain + timeout loop.
+pub fn run_capture(
+    program: &str,
+    args: &[String],
+    cwd: Option<&str>,
+    timeout: Duration,
+) -> Option<CommandOutput> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            log_message(&format!("Failed to launch {}: {}", program, e));
+            return None;
+        }
+    };
+
+    // Drain both pipes on their own threads so a full pipe buffer cannot deadlock.
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = out_pipe.as_mut() {
+            let _ = std::io::Read::read_to_end(p, &mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = err_pipe.as_mut() {
+            let _ = std::io::Read::read_to_end(p, &mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let mut status: Option<i32> = None;
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => {
+                status = Some(s.code().unwrap_or(-1));
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                log_message(&format!("wait failed: {}", e));
+                break;
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            timed_out = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    Some(CommandOutput {
+        status: status.unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&stdout).to_string(),
+        stderr: String::from_utf8_lossy(&stderr).to_string(),
+        timed_out,
+    })
 }
 
 /// Python's `html.escape(text, quote=false)`: only `&`, `<` and `>`.

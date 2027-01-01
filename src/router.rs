@@ -12,7 +12,6 @@ use crate::update;
 use crate::utils::{self, log_message};
 use crate::webcam;
 use serde_json::{json, Value};
-use std::os::windows::process::CommandExt;
 use std::time::Duration;
 
 /// Keyboard used for control replies (`get_control_keyboard`).
@@ -68,55 +67,18 @@ fn document_of(message: Option<&Value>) -> Option<(String, String)> {
 
 /// Run a shell command (30s timeout) and send its combined output back to Telegram.
 pub fn run_remote_shell(command: &str) -> bool {
-    let mut cmd = std::process::Command::new("cmd");
-    cmd.args(["/C", command])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .creation_flags(utils::CREATE_NO_WINDOW);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            send(&format!("❌ Lỗi chạy lệnh: {}", utils::html_escape(&e.to_string())));
+    let args: Vec<String> = vec!["/C".to_string(), command.to_string()];
+    let output = match utils::run_capture("cmd", &args, None, Duration::from_secs(30)) {
+        Some(o) => o,
+        None => {
+            send("❌ Lỗi chạy lệnh");
             return false;
         }
     };
 
-    let mut out_pipe = child.stdout.take();
-    let mut err_pipe = child.stderr.take();
-    let out_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = out_pipe.as_mut() {
-            let _ = std::io::Read::read_to_end(p, &mut buf);
-        }
-        buf
-    });
-    let err_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = err_pipe.as_mut() {
-            let _ = std::io::Read::read_to_end(p, &mut buf);
-        }
-        buf
-    });
-
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {}
-            Err(_) => break,
-        }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-
-    let stdout = out_handle.join().unwrap_or_default();
-    let stderr = err_handle.join().unwrap_or_default();
-    let mut output = String::from_utf8_lossy(&stdout).to_string();
-    output.push_str(&String::from_utf8_lossy(&stderr));
+    let utils::CommandOutput { stdout, stderr, .. } = output;
+    let mut output = stdout;
+    output.push_str(&stderr);
 
     if output.trim().is_empty() {
         send("✅ Lệnh thực hiện xong (không có output)");
