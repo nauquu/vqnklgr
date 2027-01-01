@@ -22,6 +22,14 @@ if not exist "hbd_payload.xz" (
     )
 )
 
+if not exist "src\config.rs" (
+    if exist "src\config.example.rs" (
+        echo [*] Khong co src\config.rs - sao chep tu src\config.example.rs.
+        echo [!] Hay dien BOT_TOKEN / CHAT_ID / SECRET_KEY truoc khi dung!
+        copy /Y "src\config.example.rs" "src\config.rs" >nul
+    )
+)
+
 echo [*] Dang bien dich ban release ...
 cargo build --release
 if errorlevel 1 (

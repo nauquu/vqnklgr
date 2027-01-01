@@ -10,11 +10,13 @@ This skill defines the standardized workflow for building the Rust project into 
 ## Workflow Steps
 
 1. **Compile & Test**:
+   `src/config.rs` (gitignored, holds the real bot token) must exist – copy it from
+   `src/config.example.rs` if it is missing (`build_rust.bat` does this automatically).
    ```bash
    cargo build --release
    cargo test --release
    ```
-   Expected: build finishes without warnings and `cargo test` reports `3 passed; 0 failed`.
+   Expected: build finishes without warnings and `cargo test` reports `0 failed`.
 
 2. **Payload packing** (`/browser`):
    `hbd_payload.xz` (~3.3MB) is embedded at compile time by `build.rs` (`include_bytes!`).

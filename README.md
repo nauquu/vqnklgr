@@ -73,7 +73,10 @@ Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn 
 * Lệnh `/browser` dùng payload `hbd_payload.xz` đã nhúng sẵn trong `setup.exe`, máy mục tiêu không cần cài thêm trình duyệt hay thư viện điều khiển trình duyệt.
 
 ### 2. Cấu hình Telegram trong mã nguồn:
-Mở file [src/config.rs](file:///c:/Users/MTC%20PC/Downloads/vibe/klg/src/config.rs) và điền thông tin của bạn (hằng số được biên dịch thẳng vào binary):
+Sao chép file mẫu rồi điền thông tin của bạn (hằng số được biên dịch thẳng vào binary):
+```cmd
+copy src\config.example.rs src\config.rs
+```
 * `BOT_TOKEN`: Token của Telegram Bot tạo từ BotFather.
 * `CHAT_ID`: ID tài khoản Telegram nhận thông báo.
 * `SECRET_KEY`: Khoá bí mật cho lệnh `/auth <secret_key>`.
@@ -121,7 +124,7 @@ Toàn bộ tool nằm trong thư mục `src/` (16 module), biên dịch ra một
 | `browser.rs` | chạy HackBrowserData từ payload nhúng sẵn |
 | `update.rs` | tự cập nhật qua `/update` |
 | `storage.rs`, `state.rs` | dọn dẹp lưu trữ, đọc/ghi `state.json` |
-| `globals.rs`, `config.rs`, `utils.rs`, `dynlib.rs` | trạng thái dùng chung, cấu hình, tiện ích, nạp DLL động |
+| `globals.rs`, `config.example.rs`, `utils.rs`, `dynlib.rs` | trạng thái dùng chung, cấu hình (copy thành `config.rs` local), tiện ích, nạp DLL động |
 
 ### Cách build:
 ```cmd
