@@ -41,7 +41,13 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
    * Yêu cầu nhập đúng cú pháp `/destruct Y @Tên_Máy` để xác nhận thực hiện nhằm tránh vô tình bấm nhầm.
 
 9. **Thực Thi Lệnh Shell Từ Xa**:
-   * Hỗ trợ chạy các lệnh Command Prompt (`cmd <lệnh>`) hoặc PowerShell (`ps <lệnh>`) trực tiếp từ Telegram và trả về kết quả phản hồi tức thời.
+   * Hỗ trợ chạy các lệnh Command Prompt (`cmd <lệnh>`) hoặc PowerShell (`ps <lệnh>`) trực tiếp từ Telegram và trả về kết quả phản hồi tức thời. Cú pháp thiếu tham số sẽ trả về hướng dẫn sử dụng, lệnh không hợp lệ sẽ được báo lại thay vì im lặng.
+
+10. **Cơ Chế Chống Trôi & Tự Phục Hồi (Hardening)**:
+    * **Mutual Exclusion**: Dùng Windows Named Mutex để đảm bảo chỉ một tiến trình chạy tại một thời điểm, chống nhân bản trùng khi cả bản gốc và bản Startup cùng khởi động (tránh `WinError 32`).
+    * **Thread Watchdog**: Ba luồng poll Telegram / chụp màn hình / ghi phím được giám sát và tự khởi động lại nếu bất ngờ crash hoặc thoát. Thời gian chờ tăng dần theo cấp số nhân (5s → 10s → 20s → 40s → tối đa 60s) để tránh spam log khi một luồng hỏng vĩnh viễn, và tự reset về 5s khi luồng chạy ổn định trên 60 giây.
+    * **Giới hạn lưu trữ**: Định kỳ 5 phút dọn ảnh cũ, tỉa `outbox`/`debug.log`/bộ đệm phím theo ngưỡng dung lượng (luôn giữ lại `keylog_pending.txt` chứa log chưa gửi được).
+    * **Chia nhỏ tin nhắn HTML an toàn**: Log dài được cắt thành nhiều phần dưới 4096 ký tự, tự đóng/mở lại thẻ `<pre>/<b>` ở ranh giới để Telegram không báo lỗi parse.
 
 ---
 
@@ -55,7 +61,7 @@ Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn 
   * `debug.log` (Lưu thông tin vận hành hệ thống).
   * `keylog_buffer.txt` (Bộ đệm lưu tạm phím bấm trước khi gửi).
   * `screenshots/` (Thư mục lưu trữ tạm thời ảnh màn hình/webcam).
-  * `outbox/` (Thư mục hàng đợi chứa file chờ gửi bù khi mất mạng).
+  * `outbox/` (Thư mục hàng đợi chứa file chờ gửi bù khi mất mạng, gồm cả `keylog_pending.txt`).
 
 ---
 
@@ -63,7 +69,7 @@ Dữ liệu của công cụ được ẩn và lưu trữ tại đường dẫn 
 
 ### 1. Cài đặt các thư viện cần thiết:
 ```bash
-pip install pyperclip pynput mss requests playwright pywin32
+pip install -r requirements.txt
 ```
 *Sau khi cài đặt `playwright`, chạy lệnh cấu hình ban đầu:*
 ```bash
@@ -71,7 +77,7 @@ playwright install
 ```
 
 ### 2. Cấu hình biến môi trường trong mã nguồn `klg.py`:
-Mở file [klg.py](file:///c:/Users/MTC%20PC/Downloads/gmail_reader/klg/klg.py) và cấu hình thông tin Telegram của bạn tại các dòng 16-17:
+Mở file [klg.py](file:///c:/Users/MTC%20PC/Downloads/vibe/klg/klg.py) và cấu hình thông tin Telegram của bạn trong file `config.py` (hoặc các biến đầu file):
 * `BOT_TOKEN`: Token của Telegram Bot tạo từ BotFather.
 * `CHAT_ID`: ID tài khoản Telegram nhận thông báo.
 
@@ -86,6 +92,7 @@ Bạn có thể gửi lệnh trực tiếp hoặc bấm qua Menu ở góc trái 
 | `/list` | Liệt kê nhanh danh sách các thiết bị đang online dưới dạng các nút bấm chứa tên máy trực quan. | `/list` |
 | `/status` | Xem trạng thái hoạt động, thời gian chạy và hiển thị bảng nút bấm điều khiển của từng máy. | `/status` hoặc `/status @Tên_Máy` |
 | `/webcam` | Yêu cầu máy mục tiêu chụp ảnh webcam và gửi về. | `/webcam` hoặc `/webcam @Tên_Máy` |
+| `/screen` | Chụp màn hình ngay lập tức (không chờ chu kỳ tự động) và gửi về Telegram. | `/screen` hoặc `/screen @Tên_Máy` |
 | `/browser` | Trích xuất và gửi file text chứa toàn bộ Cookies trình duyệt Chrome, Edge, Cốc Cốc. | `/browser` hoặc `/browser @Tên_Máy` |
 | `/clear` | Dọn dẹp sạch sẽ các ảnh màn hình tạm thời, outbox lỗi và làm trống bộ đệm phím bấm. | `/clear` hoặc `/clear @Tên_Máy` |
 | `/name` | Xem tên máy hiện tại hoặc đổi tên đại diện (Alias) cho máy. | `/name` hoặc `/name <tên_mới> @Tên_Cũ` |
@@ -93,12 +100,14 @@ Bạn có thể gửi lệnh trực tiếp hoặc bấm qua Menu ở góc trái 
 | `/pause` | Tạm dừng các hoạt động giám sát ngầm (keylog, chụp màn hình, kiểm tra clipboard) nhưng vẫn giữ kết nối nhận lệnh Telegram. | `/pause` hoặc `/pause @Tên_Máy` |
 | `/resume` | Tiếp tục (chạy lại) các hoạt động giám sát ngầm đã bị tạm dừng. | `/resume` hoặc `/resume @Tên_Máy` |
 | `/auth` | Chuyển quyền điều khiển tool sang tài khoản Telegram mới nếu tài khoản cũ bị khóa (die). | `/auth <secret_key>` |
-| `/update` | Cập nhật file `.exe` phiên bản mới từ Telegram hoặc tải về trực tiếp từ link trực tiếp ngoài. | Đính kèm file với caption: <code>/update @Tên_Máy</code> hoặc gửi lệnh: <code>/update &lt;direct_link&gt; @Tên_Máy</code> | https://raw.githubusercontent.com/nauquu/vqnklgr/main/setup.exe
-
-| `cmd <lệnh>` | Chạy lệnh CMD (Command Prompt) trên máy mục tiêu và gửi kết quả về Telegram. | `cmd <lệnh>` hoặc `cmd <lệnh> @Tên_Máy` |
-| `ps <lệnh>` | Chạy lệnh PowerShell trên máy mục tiêu và gửi kết quả về Telegram. | `ps <lệnh>` hoặc `ps <lệnh> @Tên_Máy` |
+| `/update` | Cập nhật file `.exe` phiên bản mới từ Telegram hoặc tải về trực tiếp từ link trực tiếp ngoài. | Đính kèm file với caption: <code>/update @Tên_Máy</code> hoặc gửi lệnh: <code>/update &lt;direct_link&gt; @Tên_Máy</code> |
+| `/cmd <lệnh>` | Chạy lệnh CMD (Command Prompt) trên máy mục tiêu và gửi kết quả về Telegram. | `/cmd <lệnh>` hoặc `/cmd <lệnh> @Tên_Máy` |
+| `/ps <lệnh>` | Chạy lệnh PowerShell trên máy mục tiêu và gửi kết quả về Telegram. | `/ps <lệnh>` hoặc `/ps <lệnh> @Tên_Máy` |
 | `/destruct` | Kích hoạt tự hủy tool, xóa sạch file chạy, Registry Startup và thư mục Cache lưu trữ (Yêu cầu nhập chữ Y để xác nhận). | `/destruct Y @Tên_Máy` |
+| `/debug` | Gửi 50 dòng cuối của `debug.log` để chẩn đoán sự cố. | `/debug @Tên_Máy` |
 | `/help` | Hiển thị bảng hướng dẫn sử dụng chi tiết này. | `/help` hoặc `/help @Tên_Máy` |
+
+> Link cập nhật trực tiếp cho `/update`: `https://raw.githubusercontent.com/nauquu/vqnklgr/main/setup.exe`
 
 ---
 
@@ -107,7 +116,7 @@ Bạn có thể gửi lệnh trực tiếp hoặc bấm qua Menu ở góc trái 
 Để thuận tiện nhất cho việc biên dịch và tối ưu hóa dung lượng (giảm từ 100MB xuống còn **47MB**), dự án đi kèm một script đóng gói tự động **`build.bat`**.
 
 ### Cách Đóng Gói Nhanh (Khuyên Dùng):
-1. Mở PowerShell hoặc Command Prompt tại thư mục chứa dự án: `c:\Users\MTC PC\Downloads\gmail_reader\klg`
+1. Mở PowerShell hoặc Command Prompt tại thư mục chứa dự án: `c:\Users\MTC PC\Downloads\vibe\klg`
 2. Nhấp đúp chuột chạy trực tiếp file **`build.bat`** (hoặc chạy qua cmd: `.\build.bat`).
 3. Script sẽ tự động:
    * Kích hoạt môi trường ảo sạch `clean_env/` (đã dựng sẵn các gói thư viện tối giản, không chứa OpenCV, NumPy giúp giảm 50% dung lượng).
