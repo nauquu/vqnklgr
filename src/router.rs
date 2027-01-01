@@ -507,7 +507,7 @@ fn handle_auth(sender_chat_id: &str, candidate: &str) {
         if *failed >= globals::MAX_AUTH_ATTEMPTS {
             return; // too many wrong guesses – ignore until restart
         }
-        let ok = utils::ct_eq(candidate, config::SECRET_KEY);
+        let ok = utils::ct_eq(candidate, config::secret_key());
         if ok {
             *failed = 0;
         } else {

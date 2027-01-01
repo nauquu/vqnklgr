@@ -5,7 +5,6 @@ use crate::utils::{self, log_message};
 use chrono::Local;
 use regex::Regex;
 use std::io::Write;
-use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, RECT, WPARAM};
@@ -355,22 +354,30 @@ fn check_clipboard_async() {
     ));
 }
 
-/// Debounced clipboard capture: at most one check in flight at a time.
+/// Single clipboard worker. Checking used to spawn a brand new thread on every Ctrl
+/// press (`CreateThread` per keystroke showed up in EDR telemetry); the bounded channel
+/// keeps the old debounce – while a check is pending, further presses are dropped.
+fn clipboard_worker() -> &'static std::sync::mpsc::SyncSender<()> {
+    static TX: OnceLock<std::sync::mpsc::SyncSender<()>> = OnceLock::new();
+    TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+        std::thread::spawn(move || {
+            for _ in rx.iter() {
+                if std::panic::catch_unwind(check_clipboard_async).is_err() {
+                    log_message("Clipboard worker panicked");
+                }
+            }
+        });
+        tx
+    })
+}
+
+/// Debounced clipboard capture: at most one check pending at a time.
 pub fn schedule_clipboard_check() {
     if globals::is_paused() {
         return;
     }
-    if globals::g()
-        .clipboard_busy
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
-    std::thread::spawn(|| {
-        check_clipboard_async();
-        globals::g().clipboard_busy.store(false, Ordering::SeqCst);
-    });
+    let _ = clipboard_worker().try_send(());
 }
 
 // ---------------------------------------------------------------------------

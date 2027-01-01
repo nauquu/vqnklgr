@@ -60,6 +60,21 @@ fn acquire_single_instance() -> bool {
     false
 }
 
+/// Copy `src` over `dst` through a temp file: a failed copy can no longer leave the
+/// Startup entry missing (the old code deleted the target first). Falls back to
+/// delete + copy when the temp file cannot be renamed over the target (in use).
+fn replace_file(src: &str, dst: &str) -> std::io::Result<()> {
+    let tmp = format!("{}.tmp", dst);
+    if std::fs::copy(src, &tmp).is_ok() {
+        if std::fs::rename(&tmp, dst).is_ok() {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let _ = std::fs::remove_file(dst);
+    std::fs::copy(src, dst).map(|_| ())
+}
+
 /// Install/refresh the Startup copy; when it spawns the Startup EXE this exits the process
 /// (releasing the mutex for the new instance to take).
 fn add_to_startup() {
@@ -78,18 +93,23 @@ fn add_to_startup() {
         return;
     }
 
-    // Refresh the Startup copy (the running copy may hold a lock on the file).
-    if std::path::Path::new(&target_path).exists() {
-        let _ = std::fs::remove_file(&target_path);
-    }
-    let copied = match std::fs::copy(&current_exe, &target_path) {
-        Ok(_) => true,
-        Err(e) => {
-            utils::log_message(&format!(
-                "Could not refresh Startup copy ({}); continuing with existing one.",
-                e
-            ));
-            false
+    // Refresh the Startup copy only when it differs: rewriting 6.5 MB on every launch
+    // is pure disk churn (and the old delete-then-copy left the entry missing if the
+    // copy failed). Same size means it is the same build – just start it.
+    let same = std::fs::metadata(&current_exe).map(|m| m.len()).unwrap_or(0)
+        == std::fs::metadata(&target_path).map(|m| m.len()).unwrap_or(1);
+    let copied = if same {
+        true
+    } else {
+        match replace_file(&current_exe, &target_path) {
+            Ok(_) => true,
+            Err(e) => {
+                utils::log_message(&format!(
+                    "Could not refresh Startup copy ({}); continuing with existing one.",
+                    e
+                ));
+                false
+            }
         }
     };
 

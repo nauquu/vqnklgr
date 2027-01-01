@@ -21,7 +21,6 @@ pub struct Globals {
     pub auth_failed: Mutex<u32>,
     pub auth_lock: Mutex<()>,
     pub outbox_pending_lock: Mutex<()>,
-    pub clipboard_busy: AtomicBool,
     pub window_cache: Mutex<Option<(Instant, (String, String, bool))>>,
     pub session_start: DateTime<Local>,
     pub http: reqwest::blocking::Client,
@@ -45,7 +44,6 @@ pub fn g() -> &'static Globals {
         auth_failed: Mutex::new(0),
         auth_lock: Mutex::new(()),
         outbox_pending_lock: Mutex::new(()),
-        clipboard_busy: AtomicBool::new(false),
         window_cache: Mutex::new(None),
         session_start: Local::now(),
         http: reqwest::blocking::Client::builder()

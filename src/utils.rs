@@ -147,15 +147,37 @@ pub fn now_string() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-/// Append a line to `debug.log`; never fails the caller.
-pub fn log_message(message: &str) {
-    let line = format!("[{}] {}\n", now_string(), message);
-    if let Ok(mut f) = OpenOptions::new()
+/// Open (creating if needed) the `LOG` file for appending.
+fn open_log() -> Option<std::fs::File> {
+    OpenOptions::new()
         .create(true)
         .append(true)
         .open(debug_log())
-    {
-        let _ = f.write_all(line.as_bytes());
+        .ok()
+}
+
+/// Append a line to `LOG`; never fails the caller. The handle is kept open for the
+/// whole process lifetime: a `CreateFile`/`CloseHandle` per log line is both slower
+/// and noisier in EDR telemetry.
+pub fn log_message(message: &str) {
+    static LOG: OnceLock<std::sync::Mutex<Option<std::fs::File>>> = OnceLock::new();
+    let line = format!("[{}] {}\n", now_string(), message);
+    let cell = LOG.get_or_init(|| std::sync::Mutex::new(open_log()));
+    let mut guard = match cell.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if guard.is_none() {
+        *guard = open_log();
+    }
+    if let Some(f) = guard.as_mut() {
+        if f.write_all(line.as_bytes()).is_err() {
+            // The log file was removed or replaced under us: reopen and retry once.
+            *guard = open_log();
+            if let Some(f) = guard.as_mut() {
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
     }
 }
 

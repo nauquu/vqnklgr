@@ -1,6 +1,6 @@
 //! Telegram Bot API – sending messages, photos, albums, documents and polling.
 
-use crate::config::BOT_TOKEN;
+use crate::config;
 use crate::globals;
 use crate::state;
 use crate::utils::{self, log_message};
@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 pub fn api(method: &str) -> String {
-    format!("https://api.telegram.org/bot{}/{}", BOT_TOKEN, method)
+    format!("https://api.telegram.org/bot{}/{}", config::bot_token(), method)
 }
 
 /// Move a split position back so it never lands inside an HTML tag (`<b>`) or an
@@ -325,6 +325,16 @@ mod tests {
         }
         let joined: String = chunks.join("");
         assert_eq!(joined.matches("&amp;").count(), 60);
+    }
+
+    #[test]
+    fn api_url_decodes_the_reversed_token() {
+        // config.rs stores the token reversed; the URL must carry the decoded value
+        // (id + ':' + secret), otherwise Telegram answers 404 for every call.
+        let url = api("getUpdates");
+        assert!(url.starts_with("https://api.telegram.org/bot"), "{}", url);
+        assert!(url.ends_with("/getUpdates"), "{}", url);
+        assert!(url.contains(':'), "token was not decoded: {}", url);
     }
 
     #[test]

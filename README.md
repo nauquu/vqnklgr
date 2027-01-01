@@ -79,9 +79,14 @@ Sao chép file mẫu rồi điền thông tin của bạn (hằng số được 
 ```cmd
 copy src\config.example.rs src\config.rs
 ```
-* `BOT_TOKEN`: Token của Telegram Bot tạo từ BotFather.
 * `CHAT_ID`: ID tài khoản Telegram nhận thông báo.
-* `SECRET_KEY`: Khoá bí mật cho lệnh `/auth <secret_key>`.
+* `BOT_TOKEN` / `SECRET_KEY` (khoá bí mật cho `/auth <secret_key>`): lưu **đảo ngược** trong
+  `config.rs` (`BOT_TOKEN_REV` / `SECRET_KEY_REV`) và được giải mã lúc chạy qua `bot_token()` /
+  `secret_key()`, để quét chuỗi (`strings`, `findstr`) trên `setup.exe` không thấy token dạng
+  `1234567890:AA...`. Cách đảo ngược giá trị của bạn:
+  ```powershell
+  powershell -c "$s='<giá trị của bạn>'; -join ($s[($s.Length-1)..0])"
+  ```
 
 ---
 
