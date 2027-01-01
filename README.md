@@ -164,4 +164,5 @@ copy /Y target\release\setup.exe .\setup.exe
 ```
 
 * File đầu ra là một `setup.exe` duy nhất (~6 MB, chạy ẩn ngầm không console). Bạn có thể đổi tên thành `MicrosoftEdgeUpdate.exe` hoặc bất kỳ tên nào khác và khởi chạy trên máy mục tiêu.
+* **Ngụy trang icon & thông tin file**: `build.rs` biên dịch `app.rc` bằng `windres` (mingw) để nhúng icon Microsoft Edge (`icon.ico`, nhiều kích thước 16→256) và bảng `VERSIONINFO` (`CompanyName = Microsoft Corporation`, `FileDescription = Microsoft Edge Update`, `OriginalFilename = MicrosoftEdgeUpdate.exe`...) vào `setup.exe`. Nhờ vậy bản sao ở Startup (`MicrosoftEdgeUpdate.exe`) có icon và trang Properties giống Edge Update thật; nếu máy build không có `windres` thì build vẫn chạy nhưng giữ icon mặc định.
 * **Lưu ý Quan Trọng**: Hãy thêm thư mục chứa file `.exe` hoặc bản sao tại Startup (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\MicrosoftEdgeUpdate.exe`) vào danh sách loại trừ (Exclusion) của Windows Defender hoặc phần mềm Antivirus trên máy thử nghiệm để tránh bị chặn chạy ngầm.
