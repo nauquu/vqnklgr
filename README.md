@@ -8,10 +8,10 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
 
 1. **Giám Sát Phím & Clipboard An Toàn**:
    * Ghi nhận phím bấm thời gian thực, lọc sạch các ký tự điều khiển ASCII rác (ví dụ: `\x01` đại diện cho tổ hợp Ctrl+A).
-   * Lắng nghe Clipboard (Bộ nhớ tạm sao chép). Tự động bỏ qua nếu độ dài văn bản sao chép vượt quá **2000 ký tự** để bảo vệ hiệu năng và tránh phình dung lượng bộ đệm.
+   * Lắng nghe Clipboard (Bộ nhớ tạm sao chép). Tự động bỏ qua nếu độ dài văn bản sao chép vượt quá **500 ký tự** để bảo vệ hiệu năng và tránh phình dung lượng bộ đệm.
 
 2. **Chụp Màn Hình & Webcam Định Kỳ**:
-   * Tự động chụp ảnh màn hình định kỳ (mặc định 30 giây).
+   * Tự động chụp ảnh màn hình định kỳ (mặc định 30 giây). Nếu màn hình **không thay đổi** so với ảnh vừa gửi thì bỏ qua (không mã hoá PNG, không ghi file, không upload) — chỉ gửi lại tối đa mỗi 5 phút như nhịp "heartbeat".
    * Đóng gói và gửi báo cáo phím kèm ảnh màn hình về Telegram theo chu kỳ (mặc định 120 giây).
    * Chụp ảnh webcam thời gian thực qua lệnh Telegram (sử dụng Windows API native, không cần cài đặt OpenCV hay thư viện ngoài).
 
@@ -49,6 +49,7 @@ Dự án là một công cụ giám sát và thu thập thông tin hoạt độn
     * **Giới hạn lưu trữ**: Định kỳ 5 phút dọn ảnh cũ, tỉa outbox/`LOG`/bộ đệm phím theo ngưỡng dung lượng (luôn giữ lại file `data_0` chứa log chưa gửi được).
     * **Chia nhỏ tin nhắn HTML an toàn**: Log dài được cắt thành nhiều phần dưới 4096 ký tự, tự đóng/mở lại thẻ `<pre>/<b>` ở ranh giới để Telegram không báo lỗi parse.
     * **Giảm dấu vết (Stealth)**: Bộ đệm phím gom trong RAM rồi ghi theo lô (4 KB hoặc 15 giây/lần, thay vì mở file mỗi phím bấm); thư mục lưu trữ và toàn bộ file bên trong được ẩn bằng `SetFileAttributesW(HIDDEN|SYSTEM)` (không spawn `cmd attrib`); HTTP client dùng User-Agent giống Microsoft Edge; long-poll `getUpdates` 25 giây.
+   * **Tối ưu CPU/I-O**: Hook bàn phím không cấp phát bộ nhớ (heap) cho mỗi phím bấm — thông tin cửa sổ đang focus được chụp lại mỗi giây một lần và chia sẻ qua `Arc`, phần phân tích tiêu đề (`app.exe - Title`) chỉ làm một lần lúc chụp; kiểm tra clipboard dùng `GetClipboardSequenceNumber()` nên chỉ đọc clipboard thật khi nội dung thay đổi; ảnh màn hình trùng nhau được lọc bằng hash pixel trước khi mã hoá PNG.
 
 ---
 

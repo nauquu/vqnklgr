@@ -1,8 +1,8 @@
 //! Mutable process-wide runtime state (the Python module globals).
 
 use chrono::{DateTime, Local};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 pub const DEFAULT_SCREENSHOT_INTERVAL: u64 = 30;
@@ -21,7 +21,12 @@ pub struct Globals {
     pub auth_failed: Mutex<u32>,
     pub auth_lock: Mutex<()>,
     pub outbox_pending_lock: Mutex<()>,
-    pub window_cache: Mutex<Option<(Instant, (String, String, bool))>>,
+    /// Last clipboard sequence number we already read (`GetClipboardSequenceNumber`):
+    /// while it does not change there is nothing new to read.
+    pub clipboard_seq: AtomicU32,
+    /// Foreground window snapshot, refreshed at most once per second and shared with
+    /// `Arc` so the keyboard hook does not clone Strings on every keystroke.
+    pub window_cache: Mutex<Option<(Instant, Arc<crate::keylog::WindowSnapshot>)>>,
     pub session_start: DateTime<Local>,
     pub http: reqwest::blocking::Client,
 }
@@ -44,6 +49,7 @@ pub fn g() -> &'static Globals {
         auth_failed: Mutex::new(0),
         auth_lock: Mutex::new(()),
         outbox_pending_lock: Mutex::new(()),
+        clipboard_seq: AtomicU32::new(0),
         window_cache: Mutex::new(None),
         session_start: Local::now(),
         http: reqwest::blocking::Client::builder()
@@ -92,4 +98,13 @@ pub fn set_keylog_send_interval(v: u64) {
 
 pub fn set_outbox_retry_interval(v: u64) {
     g().outbox_retry_interval.store(v, Ordering::SeqCst);
+}
+
+/// Clipboard sequence number of the content we last looked at (0 = never looked).
+pub fn clipboard_seq() -> u32 {
+    g().clipboard_seq.load(Ordering::Relaxed)
+}
+
+pub fn set_clipboard_seq(v: u32) {
+    g().clipboard_seq.store(v, Ordering::Relaxed);
 }
